@@ -1,0 +1,22 @@
+[project]
+name = "fiat"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Scott Olesen", email = "ulp7@cdc.gov" }
+]
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+fiat = "fiat:main"
+
+[build-system]
+requires = ["uv_build>=0.11.15,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
