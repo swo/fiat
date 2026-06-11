@@ -1,6 +1,9 @@
+import tempfile
+from pathlib import Path
+
 import pytest
 
-from fiat import topological_sort
+from fiat import FileRule, Workflow, topological_sort
 
 
 class TestTopologicalSort:
@@ -19,3 +22,30 @@ class TestTopologicalSort:
     def test_cycle(self):
         with pytest.raises(RuntimeError, match="cycle"):
             topological_sort([("a", "b"), ("b", "c"), ("c", "a")])
+
+
+class MockRule:
+    pass
+
+
+class TestWorkflow:
+    def test_simple(self):
+        def nothing():
+            pass
+
+        f1 = tempfile.NamedTemporaryFile()
+        f2 = tempfile.NamedTemporaryFile()
+        f3 = tempfile.NamedTemporaryFile()
+        p1 = Path(f1.name)
+        p2 = Path(f2.name)
+        p3 = Path(f3.name)
+        p1.touch()
+        p2.touch()
+        p3.touch()
+        w = Workflow(
+            [
+                FileRule(input=p1, action=nothing, output=p2),
+                FileRule(input=p2, action=nothing, output=p3),
+            ]
+        )
+        assert w.plan() == []
