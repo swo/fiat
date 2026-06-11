@@ -44,3 +44,4 @@ A rule might make a scheduled download of a remote dataset. In this case, the ru
 - More flexible Action entry: allow strings, lists of actions
 - Avoid boilerplate by passing a JSON to `fiat` app
 - Add `interpolate=False` to Rule, or change the global setting
+- Port to Rust, since it makes things like generic types a lot clearer

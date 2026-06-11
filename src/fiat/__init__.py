@@ -4,9 +4,9 @@ from os import PathLike
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
-type RuleIO = PathLike | Sequence[PathLike] | dict[str, PathLike]
-type Action = str | Callable
-type RuleAction = Action | Sequence[Action]
+type Put = Hashable
+type RulePut = Put | Sequence[Put]
+type RuleAction = Sequence[str] | Callable
 
 
 class Rule[T, U](abc.ABC):
@@ -27,29 +27,27 @@ class Rule[T, U](abc.ABC):
     def _canonize(cls, entity: T) -> list[U]:
         pass
 
-    def depends_on(self, other: Rule) -> bool:
+    def is_direct_successor_of(self, other: Rule) -> bool:
         return (
             self.input is not None
             and len(set(self.input).intersection(other.output)) > 0
         )
 
     @abc.abstractmethod
-    def requires_update(self) -> bool:
+    def is_stale(self) -> bool:
         pass
 
 
 class FileRule(Rule):
     @classmethod
-    def _canonize(cls, x: RuleIO | None) -> list[Path]:
-        if x is None:
-            return []
-        elif isinstance(x, PathLike):
+    def _canonize(cls, x: PathLike | Sequence[PathLike]) -> list[Path]:
+        if isinstance(x, PathLike):
             return [Path(x).absolute()]
         else:
             assert len(x) > 0
             return [Path(elt).absolute() for elt in x]
 
-    def requires_update(self) -> bool:
+    def is_stale(self) -> bool:
         return not (
             all(x.exists() for x in self.input + self.output)
             and (
@@ -67,7 +65,7 @@ class DAG[T: Hashable]:
 
     def get_immediate_predecessors(self, node: T) -> Iterable[T]:
         assert node in self.nodes
-        return set(m for m, n in self.arcs if n == node)
+        return set(x for x, me in self.arcs if me == node)
 
     def get_predecessors(self, node: T) -> Iterable[T]:
         assert node in self.nodes
@@ -75,6 +73,17 @@ class DAG[T: Hashable]:
             yield m
             for n in self.get_predecessors(m):
                 yield n
+
+    def get_immediate_successors(self, node: T) -> Iterable[T]:
+        assert node in self.nodes
+        return set(x for me, x in self.arcs if me == node)
+
+    def get_successors(self, node: T) -> Iterable[T]:
+        assert node in self.nodes
+        for x in self.get_immediate_successors(node):
+            yield x
+            for y in self.get_successors(x):
+                yield y
 
 
 class Workflow:
@@ -85,28 +94,32 @@ class Workflow:
         # validation: check every output is associated with only one action
 
         # put the rules in a canonical order
-        arcs = [
-            (i1, i2)
-            for i1, rule1 in enumerate(self.raw_rules)
-            for i2, rule2 in enumerate(self.raw_rules)
-            if rule2.depends_on(rule1)
-        ]
-        order = topological_sort(arcs)
+        raw_arcs = self._rules_to_arcs(self.raw_rules)
+        order = topological_sort(raw_arcs)
         assert set(order) == set(range(len(self.raw_rules)))
         self.rules = [self.raw_rules[i] for i in order]
 
         # redo the arcs with the new order, and make the graph
-        arcs = [
-            (i1, i2)
-            for i1, rule1 in enumerate(self.rules)
-            for i2, rule2 in enumerate(self.rules)
-            if rule2.depends_on(rule1)
-        ]
+        arcs = self._rules_to_arcs(self.rules)
         self.graph = DAG(arcs)
+
+    @staticmethod
+    def _rules_to_arcs(rules: Sequence[Rule]) -> list[tuple[int, int]]:
+        return [
+            (i1, i2)
+            for i1, rule1 in enumerate(rules)
+            for i2, rule2 in enumerate(rules)
+            if rule2.is_direct_successor_of(rule1)
+        ]
 
     def plan(self):
         assert all(isinstance(r, Rule) for r in self.rules)
-        return [rule for rule in self.rules if rule.requires_update()]
+        stale_idx = set(i for i, rule in enumerate(self.rules) if rule.is_stale())
+        stale_sucessor_idx = set(
+            j for i in stale_idx for j in self.graph.get_successors(i)
+        )
+        idx = list(sorted(stale_idx | stale_sucessor_idx))
+        return [rule for i, rule in enumerate(self.rules) if i in idx]
 
 
 def topological_sort(edges):
